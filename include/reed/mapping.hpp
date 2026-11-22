@@ -28,4 +28,12 @@ DisplaySettings settings_from(const HudConfig& hud, const std::string& filter,
 // the saved screen mode is Screen Splitting.
 ScreenConfig screen_config_from(const DisplayState& state);
 
+// `base` showing one application rule's clip instead of the saved media.
+//
+// Always a single full-screen clip: a rule names one file, and dropping it
+// into a split layout or a preset would leave the other zone, or the preset's
+// own clip, showing beside it. The overlay styling and metrics are kept, so a
+// HUD stays on top of the game clip exactly as it was on the saved one.
+ScreenConfig with_app_media(ScreenConfig base, const std::string& media);
+
 }  // namespace reed

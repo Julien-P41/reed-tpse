@@ -12,6 +12,7 @@
 #include "cli_common.hpp"
 #include "cli_commands.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <fcntl.h>
 #include <pwd.h>
@@ -32,6 +33,7 @@
 #include <vector>
 
 #include "reed/adb.hpp"
+#include "reed/apps.hpp"
 #include "reed/config.hpp"
 #include "reed/device.hpp"
 #include "reed/mapping.hpp"
@@ -278,9 +280,16 @@ int cmd_daemon_start(const std::string& port, bool foreground,
   bool report_shutdown = !config || config->report_shutdown;
   std::optional<bool> last_locked;
 
+  // The clip an application rule is overriding the saved media with, if any.
+  // Folded into screen_config itself rather than checked at each use, so
+  // restore(), reconnect, unlock and the lock screen's own base all honour it
+  // without a branch of their own -- the same reason screen_config exists.
+  std::optional<std::string> app_media;
+
   reed::ScreenConfig screen_config;
   auto rebuild_screen_config = [&]() {
     screen_config = screen_config_from(*state);
+    if (app_media) screen_config = reed::with_app_media(screen_config, *app_media);
   };
 
   rebuild_screen_config();
@@ -401,7 +410,9 @@ int cmd_daemon_start(const std::string& port, bool foreground,
     //
     // A preset, because the `id` block inside `config` is built for custom
     // media.
-    if (state->preset) {
+    // Not while an application rule is showing its clip: the preset would
+    // replace it a frame after `config` put it there.
+    if (state->preset && !app_media) {
       dev.set_preset(reed::wire::kPresetPrefix + *state->preset, screen_config.settings,
                      screen_config.sysinfo_display);
     }
@@ -538,6 +549,10 @@ int cmd_daemon_start(const std::string& port, bool foreground,
   // Starting at `now` makes the first check immediate.
   auto next_lock_check = now;
 
+  // Application rules. Immediate first check, so a daemon started while the
+  // game is already running switches straight away.
+  auto next_app_check = now;
+
   // When the snapshot was last written, so the two publishers do not duplicate
   // each other's work. Unset means "never", which makes the first tick publish.
   std::optional<clock::time_point> last_publish;
@@ -597,6 +612,32 @@ int cmd_daemon_start(const std::string& port, bool foreground,
     if (!g_running) break;
 
     now = clock::now();
+
+    // Runs while rules exist, and also while an override is active with none
+    // left -- removing a rule mid-game must hand the panel back, not strand it
+    // on the game clip until the daemon restarts.
+    if (config && (!config->app_rules.empty() || app_media) &&
+        now >= next_app_check) {
+      const int every = std::clamp(config->app_check_interval, 1, 60);
+      next_app_check = now + std::chrono::seconds(every);
+      const auto want = reed::apps::match(config->app_rules,
+                                          reed::apps::scan_programs());
+      if (want != app_media) {
+        // Logged unconditionally, unlike the rest of the loop: it happens a
+        // couple of times per session, and "why is the panel showing that"
+        // should be answerable from the journal without --verbose.
+        std::cerr << (want ? "app rule: showing " + *want
+                           : "app rule: none matching, back to saved media")
+                  << "\n";
+        app_media = want;
+        rebuild_screen_config();
+        // restore() rather than a lone waterBlockScreenId: the way back has to
+        // reproduce whatever the saved state was -- a preset, a split screen --
+        // and restore() is the one path that already does. It also lands on the
+        // lock screen if the session is locked with lock_media set.
+        if (device && device->is_connected()) restore(*device);
+      }
+    }
 
     if (now >= next_handshake) {
       next_handshake = now + std::chrono::seconds(keepalive_interval);

@@ -45,4 +45,15 @@ ScreenConfig screen_config_from(const DisplayState& state) {
   return cfg;
 }
 
+ScreenConfig with_app_media(ScreenConfig base, const std::string& media) {
+  base.media = {media};
+  base.preset_id.clear();
+  base.screen_mode = wire::kFullScreen;
+  base.play_mode = wire::kPlaySingle;
+  base.split = false;
+  base.split_settings_right = DisplaySettings{};
+  base.split_sysinfo_right.clear();
+  return base;
+}
+
 }  // namespace reed

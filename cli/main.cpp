@@ -64,6 +64,8 @@ static void print_usage(const char* prog) {
          "  lock-display <file>     Show <file> while the session is locked\n"
          "                          (--default, or --remove, restores the\n"
          "                           standby clip)\n"
+         "  app-rules [add <match> <media> | remove <match>]\n"
+         "                          Show <media> while a matching app runs\n"
          "  hud config              Configure on-device telemetry overlay\n"
          "                          (--zone right targets the right half when\n"
          "                           the screen is split)\n"
@@ -405,6 +407,8 @@ int main(int argc, char* argv[]) {
                    fan_speed, fan_smart, fan_profile, force, verbose);
   } else if (command == "lock-display") {
     return cmd_lock_display(args, brightness, brightness_given, verbose);
+  } else if (command == "app-rules") {
+    return cmd_app_rules(args);
   } else if (command == "power") {
     if (args.empty()) {
       std::cerr << "Usage: reed-tpse power <shutdown|lock|unlock|ac|battery>\n";

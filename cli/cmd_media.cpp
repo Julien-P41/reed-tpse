@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "reed/adb.hpp"
+#include "reed/apps.hpp"
 #include "reed/device.hpp"
 #include "reed/mapping.hpp"
 #include "reed/media.hpp"
@@ -555,5 +556,112 @@ int cmd_lock_display(const std::vector<std::string>& args, int brightness,
   std::cout << "  Applies while the daemon is running, unless "
                "\"report_lock\" is false.\n";
   if (verbose) std::cout << "  (saved to " << reed::ConfigManager::get_config_path() << ")\n";
+  return 0;
+}
+
+// `app-rules`: list, add, remove. The daemon does the switching; this only
+// edits config.json, which the daemon re-reads on its next tick.
+int cmd_app_rules(const std::vector<std::string>& args) {
+  auto cfg = reed::ConfigManager::load_config();
+  if (!cfg) cfg = reed::Config{};
+
+  const std::string action = args.empty() ? "list" : args[0];
+
+  if (action == "add") {
+    if (args.size() != 3) {
+      std::cerr << "Usage: reed-tpse app-rules add <match> <media>\n"
+                   "  <match> is looked for in each process's program path "
+                   "(argv[0]), ignoring case.\n";
+      return 1;
+    }
+    const std::string match = args[1];
+    const std::string media = reed::Media::device_name(args[2]);
+    if (match.empty() || media.empty()) {
+      std::cerr << "Both <match> and <media> must be non-empty.\n";
+      return 1;
+    }
+    // Replacing a rule for the same pattern keeps its position, so editing a
+    // clip never silently reorders which rule wins.
+    bool replaced = false;
+    for (auto& r : cfg->app_rules) {
+      if (r.match == match) { r.media = media; replaced = true; }
+    }
+    if (!replaced) cfg->app_rules.push_back({match, media});
+    if (!reed::ConfigManager::save_config(*cfg)) {
+      std::cerr << "Failed to save config\n";
+      return 1;
+    }
+    std::cout << (replaced ? "Rule updated: " : "Rule added: ") << match
+              << " -> " << media << "\n";
+    // Saying it will work is only honest if the clip is there.
+    if (auto on_device = reed::Adb::list_media()) {
+      if (std::find(on_device->begin(), on_device->end(), media) ==
+          on_device->end()) {
+        std::cout << "  ⚠ " << media << " is not on the device yet -- "
+                     "`reed-tpse upload` it, or the panel goes black when the "
+                     "rule fires.\n";
+      }
+    }
+    return 0;
+  }
+
+  if (action == "remove") {
+    if (args.size() != 2) {
+      std::cerr << "Usage: reed-tpse app-rules remove <match>\n";
+      return 1;
+    }
+    const auto before = cfg->app_rules.size();
+    cfg->app_rules.erase(
+        std::remove_if(cfg->app_rules.begin(), cfg->app_rules.end(),
+                       [&](const reed::AppRule& r) { return r.match == args[1]; }),
+        cfg->app_rules.end());
+    if (cfg->app_rules.size() == before) {
+      std::cerr << "No rule matches \"" << args[1] << "\".\n";
+      return 1;
+    }
+    if (!reed::ConfigManager::save_config(*cfg)) {
+      std::cerr << "Failed to save config\n";
+      return 1;
+    }
+    std::cout << "Rule removed. If it was showing, the daemon returns to the "
+                 "saved media within "
+              << cfg->app_check_interval << "s.\n";
+    return 0;
+  }
+
+  if (action != "list") {
+    std::cerr << "Usage: reed-tpse app-rules [list|add <match> <media>|remove <match>]\n";
+    return 1;
+  }
+
+  if (cfg->app_rules.empty()) {
+    std::cout << "No app rules. Add one with: reed-tpse app-rules add <match> <media>\n";
+    return 0;
+  }
+  // The same scan and match the daemon runs, so "would it fire right now" is
+  // answered by the real code rather than a description of it.
+  const auto running = reed::apps::scan_programs();
+  const auto hit = reed::apps::matching_rule(cfg->app_rules, running);
+  const auto on_device = reed::Adb::list_media();
+  std::cout << "App rules (first match wins, checked every "
+            << cfg->app_check_interval << "s):\n";
+  for (size_t i = 0; i < cfg->app_rules.size(); ++i) {
+    const auto& r = cfg->app_rules[i];
+    std::cout << "  " << (hit && *hit == i ? "▶ " : "  ") << r.match << " -> "
+              << r.media;
+    if (on_device && std::find(on_device->begin(), on_device->end(),
+                               reed::Media::device_name(r.media)) ==
+                         on_device->end()) {
+      std::cout << "   ⚠ not on device";
+    }
+    std::cout << "\n";
+  }
+  std::cout << (hit ? "  ▶ matches a running process now -- the daemon is "
+                      "showing that clip.\n"
+                    : "  Nothing running matches; the saved media is showing.\n");
+  if (!on_device) {
+    std::cout << "  (adb unavailable -- could not check which clips are on "
+                 "the device)\n";
+  }
   return 0;
 }

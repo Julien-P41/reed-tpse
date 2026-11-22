@@ -660,6 +660,43 @@ system-scope daemon has no session of its own; the session is located by user
 name. It degrades quietly to doing nothing if logind cannot answer. Off by
 default, since it changes what the panel does without being asked.
 
+### Per-application media
+
+Show a different clip while a given program runs, and the saved one again
+when it exits:
+
+```bash
+reed-tpse upload night-city-cyberpunk.mp4
+reed-tpse app-rules add Cyberpunk2077.exe night-city-cyberpunk.mp4
+reed-tpse app-rules                 # list, and which rule matches right now
+reed-tpse app-rules remove Cyberpunk2077.exe
+```
+
+The daemon scans the process table every `app_check_interval` seconds
+(default 2) and switches on the first rule that matches. Measured: a full scan
+of ~580 processes takes 1.1 ms and forks nothing, so the short interval is
+free -- unlike the lock poll, which costs two `loginctl` processes per check.
+
+- **Your saved choice is never overwritten.** The rule's clip is an override
+  the daemon holds in memory; `display.json` keeps what you chose, and that is
+  what comes back when the program exits. `display` during a game changes the
+  saved choice, not the override.
+- **What is matched is the program, not its arguments.** `argv[0]`, compared
+  ignoring case -- plus `argv[1]` when `argv[0]` is a wine binary. Matching the
+  whole command line, the first version, also matched every `grep`, editor and
+  `app-rules add` that merely *mentioned* the name. And not the process name:
+  measured on Cyberpunk 2077 under Proton 11, `/proc/<pid>/comm` reads
+  `GameThread`, while Wine rewrites `argv[0]` to
+  `S:\steamapps\common\Cyberpunk 2077\bin\x64\Cyberpunk2077.exe`.
+- **The override is always one full-screen clip.** A split screen or a preset
+  is set aside while it shows and restored afterwards. A HUD stays on top.
+- **A locked session with `lock_media` still wins.**
+- **The first switch to a clip costs a black frame**; later switches are
+  instant, because the device caches decoded media by filename.
+
+`app-rules add` warns when the clip is not on the device -- a rule that fires
+on a missing file shows a black panel.
+
 ### Presets
 
 The firmware ships its own clips in `/system/media/video/`, independent of
@@ -907,6 +944,7 @@ other two.
 | `keepalive_interval` | seconds between daemon handshakes (1-55, default 10) |
 | `report_ac_power` / `report_lock` / `report_shutdown` | mirror host power, lock and shutdown state to the device (all default true) |
 | `lock_media` / `lock_brightness` | what to show while the session is locked |
+| `app_rules` / `app_check_interval` | per-application media, `[{"match":…,"media":…}]`, first match wins; scan interval in seconds (1-60, default 2). Edit with `reed-tpse app-rules` |
 
 ⚠ There is no `brightness` key. There used to be, and it did nothing -- the
 value that reached the device was always either `--brightness` or the stored

@@ -25,6 +25,7 @@ add_library(reed STATIC
     src/media.cpp
     src/config.cpp
     src/mapping.cpp
+    src/apps.cpp
     src/hud.cpp
     src/status_cache.cpp
     src/sysinfo.cpp
@@ -99,6 +100,8 @@ if(REED_BUILD_TESTS)
     target_link_libraries(reed-media-test PRIVATE reed)
     add_executable(reed-adb-test tests/adb_test.cpp)
     target_link_libraries(reed-adb-test PRIVATE reed)
+    add_executable(reed-apps-test tests/apps_test.cpp)
+    target_link_libraries(reed-apps-test PRIVATE reed)
     enable_testing()
     add_test(NAME protocol COMMAND reed-protocol-test)
     add_test(NAME config COMMAND reed-config-test)
@@ -106,6 +109,7 @@ if(REED_BUILD_TESTS)
     add_test(NAME cache COMMAND reed-cache-test)
     add_test(NAME media COMMAND reed-media-test)
     add_test(NAME adb COMMAND reed-adb-test)
+    add_test(NAME apps COMMAND reed-apps-test)
 endif()
 
 install(TARGETS reed-tpse RUNTIME DESTINATION bin)

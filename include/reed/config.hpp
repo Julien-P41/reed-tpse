@@ -8,6 +8,18 @@
 
 namespace reed {
 
+// Show `media` while a process whose program contains `match` is running.
+//
+// "Program" is argv[0] from /proc/<pid>/cmdline (see reed::apps::program_of),
+// compared case-insensitively. Not /proc/<pid>/comm, which is cut to 15
+// characters, so a name match silently never fires for anything longer -- a
+// Proton game's .exe for one. And not the whole command line, which matches
+// every grep or editor that mentions the pattern.
+struct AppRule {
+  std::string match;
+  std::string media;
+};
+
 struct Config {
   std::string port;  // Empty = auto-detect
   // No brightness here. It lived in config.json and looked authoritative, but
@@ -39,6 +51,16 @@ struct Config {
   // rather than in display.json, which `display` rewrites.
   std::optional<std::string> lock_media;
   int lock_brightness = 40;
+  // Per-application media, first match wins. The override never touches
+  // display.json: the daemon shows the rule's clip while it matches and the
+  // saved choice again when nothing does, so `display` keeps meaning "what I
+  // chose" rather than "whatever the last game left behind". A locked session
+  // with lock_media still wins over any rule.
+  std::vector<AppRule> app_rules;
+  // How often the process table is scanned, in seconds. A full scan of /proc
+  // measured 1.1 ms with ~580 processes and forks nothing, so this can be
+  // short where the loginctl lock poll cannot.
+  int app_check_interval = 2;
 };
 
 struct HudConfig {

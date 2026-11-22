@@ -134,6 +134,8 @@ int main() {
   c.report_lock = false;  // one of the three off, to prove they are separate
   c.lock_media = "sunset.mp4";
   c.lock_brightness = 30;
+  c.app_check_interval = 3;
+  c.app_rules = {{"Cyberpunk2077.exe", "night.mp4"}, {"blender", "b.mp4"}};
   check("save_config succeeds", ConfigManager::save_config(c));
   auto rc = ConfigManager::load_config();
   check("port", rc && rc->port == c.port);
@@ -160,6 +162,29 @@ int main() {
   check("report_lock survives the clear", rc3 && !rc3->report_lock);
   check("lock_brightness survives the clear",
         rc3 && rc3->lock_brightness == 30);
+
+  // App rules ride through every save, because every command that saves
+  // config.json -- `lock-display` above, for one -- rewrites the whole file.
+  // The clear just done is exactly that kind of unrelated save.
+  check("app_check_interval round-trips", rc && rc->app_check_interval == 3);
+  check("both app rules round-trip, in order",
+        rc && rc->app_rules.size() == 2 &&
+            rc->app_rules[0].match == "Cyberpunk2077.exe" &&
+            rc->app_rules[0].media == "night.mp4" &&
+            rc->app_rules[1].match == "blender");
+  check("app rules survive an unrelated save",
+        rc3 && rc3->app_rules.size() == 2);
+
+  // A hand-edited rule missing a half must not load: an empty `match` is a
+  // substring of every command line and would pin the panel permanently.
+  {
+    std::ofstream f(ConfigManager::get_config_path());
+    f << R"({"app_rules":[{"match":"","media":"x.mp4"},{"media":"y.mp4"},)"
+         R"({"match":"Cyberpunk2077.exe","media":"night.mp4"}]})";
+  }
+  auto rc4 = ConfigManager::load_config();
+  check("half-empty rules are dropped, the good one kept",
+        rc4 && rc4->app_rules.size() == 1 && rc4->app_rules[0].media == "night.mp4");
 
   // A config written before the split carried one `power_auto` flag. Someone
   // who turned it off meant "do not do any of this", and must not have it

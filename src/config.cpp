@@ -133,6 +133,21 @@ std::optional<Config> ConfigManager::load_config(LoadStatus* status) {
     config.lock_brightness =
         get_int(json, "lock_brightness", config.lock_brightness);
   }
+  config.app_check_interval =
+      get_int(json, "app_check_interval", config.app_check_interval);
+  {
+    const auto& rules = get_value(json, "app_rules");
+    if (rules.is<picojson::array>()) {
+      for (const auto& r : rules.get<picojson::array>()) {
+        AppRule rule{get_string(r, "match", ""), get_string(r, "media", "")};
+        // A rule missing either half can never do anything right: an empty
+        // match is contained in every command line, so it would fire forever.
+        if (!rule.match.empty() && !rule.media.empty()) {
+          config.app_rules.push_back(rule);
+        }
+      }
+    }
+  }
 
   return config;
 }
@@ -165,6 +180,21 @@ bool ConfigManager::save_config(const Config& config) {
   // this project warns about burn-in for.
   obj["lock_brightness"] =
       picojson::value(static_cast<double>(config.lock_brightness));
+  // Written back even though no command edits them: every command that saves
+  // config.json (lock-display, for one) rewrites the whole file from this
+  // struct, so a key not written here is a key deleted by an unrelated command.
+  obj["app_check_interval"] =
+      picojson::value(static_cast<double>(config.app_check_interval));
+  if (!config.app_rules.empty()) {
+    picojson::array rules;
+    for (const auto& r : config.app_rules) {
+      picojson::object o;
+      o["match"] = picojson::value(r.match);
+      o["media"] = picojson::value(r.media);
+      rules.push_back(picojson::value(o));
+    }
+    obj["app_rules"] = picojson::value(rules);
+  }
 
   return write_atomically(get_config_path(),
                           picojson::value(obj).serialize() + "\n");

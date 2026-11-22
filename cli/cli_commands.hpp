@@ -36,6 +36,7 @@ int cmd_brightness(const std::string& port, int value, bool verbose);
 int cmd_list();
 int cmd_delete(const std::vector<std::string>& files);
 // No port: this writes config.json and never touches the device.
+int cmd_app_rules(const std::vector<std::string>& args);
 int cmd_lock_display(const std::vector<std::string>& args, int brightness,
                      bool brightness_given, bool verbose);
 
