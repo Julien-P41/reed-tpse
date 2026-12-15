@@ -559,7 +559,7 @@ std::string Device::sysinfo_body(const std::vector<SysinfoData>& data,
   cpu["fanAverage"] = picojson::value(0.0);
 
   gpu["load"] = picojson::value(0.0);
-  // GPU temperature is a string in the PcInfo blob, unlike every other temp.
+  // A string, unlike every other temperature; see PcInfoType::String.
   gpu["temperature"] = picojson::value(std::string("0"));
   gpu["speed"] = picojson::value(0.0);
   gpu["voltage"] = picojson::value(0.0);
@@ -615,6 +615,8 @@ std::string Device::sysinfo_body(const std::vector<SysinfoData>& data,
       (*obj)[metric->pc_field] =
           metric->pc_type == PcInfoType::String
               ? picojson::value(item.value)
+          : metric->pc_type == PcInfoType::Integer
+              ? picojson::value(std::round(to_double(item.value)))
               : picojson::value(to_double(item.value));
       break;
     }

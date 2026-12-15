@@ -47,6 +47,35 @@ namespace payload {
 // header's `namespace payload` blocks -- harmless, but two declarations of one
 // constant is how a second definition eventually gets added.
 extern const FanCurve kDefaultCurve;
+
+// Where the last two points of every curve we send are parked, in degC: above
+// anything a CPU can report. See with_reachable_top().
+inline constexpr int kCurveDeadZone = 130;
+
+// `curve` with its duty held all the way up, for a firmware that stops short.
+//
+// V1.0.11 never evaluates the last segment: from the SECOND-TO-LAST point's
+// temperature upward it commands 0% duty and the LCD fan stops. Every vendor
+// tier ends [90,100],[100,100], so the vendor's own curves stop the fan at
+// 90 degC -- when it is needed most. Found and measured by koconnorgit on a
+// 360 ARGB, same firmware: moving the second-to-last point to 85 moved the
+// stop to 85, moving the last one changed nothing.
+// (koconnorgit/tryx-panorama#1, koconnorgit/reed-tpse c69f143)
+//
+// So the last duty is repeated at 130 and 140. Two points go to make room,
+// because the vendor always sends exactly eight and nothing is known about
+// longer arrays: the old top, when it only repeated the duty before it, and
+// then the low points, [10,20] first, at temperatures no running CPU reaches.
+//
+// Applied where a curve is serialised, not where one is defined, so no caller
+// can put the vendor's shape on the wire. An empty curve becomes the default:
+// with none stored the firmware stops the fan from 80 degC.
+FanCurve with_reachable_top(const FanCurve& curve);
+
+// True when V1.0.11 would stop the fan inside this curve's working range, with
+// the temperature it would stop at. For vetting a hand-written --profile,
+// which is sent exactly as given.
+bool stops_fan_when_hot(const FanCurve& curve, int* from_degc = nullptr);
 }  // namespace payload
 
 // Everything `POST config` carries. The vendor sends this immediately after

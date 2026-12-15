@@ -13,6 +13,7 @@
 // order and float formatting do not matter, only content.
 #include "reed/device.hpp"
 #include "reed/config.hpp"
+#include "reed/hud.hpp"
 #include "reed/mapping.hpp"
 #include "reed/picojson.h"
 
@@ -65,19 +66,72 @@ int main() {
   const reed::FanCurve mid = {{0, 10},  {10, 20}, {30, 35},  {50, 50},
                               {65, 75}, {80, 80}, {90, 100}, {100, 100}};
 
+  // The one payload here that deliberately differs from the capture. The
+  // vendor's curves end [90,100],[100,100] and V1.0.11 stops the fan from the
+  // second-to-last point up, so as captured they stop it at 90 degC. These
+  // goldens were captured frames until that was known; the shape still is.
   std::puts("fanLCDSet:");
   same("low tier, Fixed Mode", reed::payload::fan("Fixed Mode", low, 40),
-       R"({"mode":"Fixed Mode","smartMode":[[0,10],[10,20],[30,30],[50,40],)"
-       R"([65,55],[80,70],[90,100],[100,100]],"fixedMode":40})");
+       R"({"mode":"Fixed Mode","smartMode":[[0,10],[30,30],[50,40],[65,55],)"
+       R"([80,70],[90,100],[130,100],[140,100]],"fixedMode":40})");
   same("mid tier, Smart Mode", reed::payload::fan("Smart Mode", mid, 60),
-       R"({"mode":"Smart Mode","smartMode":[[0,10],[10,20],[30,35],[50,50],)"
-       R"([65,75],[80,80],[90,100],[100,100]],"fixedMode":60})");
+       R"({"mode":"Smart Mode","smartMode":[[0,10],[30,35],[50,50],[65,75],)"
+       R"([80,80],[90,100],[130,100],[140,100]],"fixedMode":60})");
   // The shape that stopped the fan: an array where a number belongs. Building
   // it is impossible through this API -- fixed_duty is an int -- which is the
   // point of the check.
   same("default curve is the vendor's low tier",
        reed::payload::fan("Smart Mode", reed::payload::kDefaultCurve, 40),
        reed::payload::fan("Smart Mode", low, 40));
+
+  std::puts("fan curve -- the top stays in reach:");
+  {
+    using reed::payload::stops_fan_when_hot;
+    using reed::payload::with_reachable_top;
+
+    // What V1.0.11 does with a curve, per koconnorgit's measurements: linear
+    // between points, 0% from the second-to-last point up. Written out here so
+    // the checks below ask "does the fan run", not "is the array as expected".
+    auto firmware_duty = [](const reed::FanCurve& c, double t) -> double {
+      if (c.size() < 2 || t >= c[c.size() - 2].first) return 0.0;
+      for (size_t i = 0; i + 2 < c.size(); ++i) {
+        if (t < c[i].first || t >= c[i + 1].first) continue;
+        const double f = (t - c[i].first) / (c[i + 1].first - c[i].first);
+        return c[i].second + f * (c[i + 1].second - c[i].second);
+      }
+      return 0.0;
+    };
+    check("the model reproduces the fault: vendor curve, 89 runs, 90 stops",
+          firmware_duty(low, 89) > 90 && firmware_duty(low, 90) == 0);
+
+    const reed::FanCurve high = {{0, 10},  {10, 20}, {30, 50}, {40, 70},
+                                 {55, 85}, {70, 90}, {90, 100}, {100, 100}};
+    const reed::FanCurve full = {{0, 10},   {10, 20},  {30, 70},  {40, 100},
+                                 {65, 100}, {80, 100}, {90, 100}, {100, 100}};
+    const reed::FanCurve* tiers[] = {&low, &mid, &high, &full};
+    bool runs = true, same_duty = true, eight = true;
+    for (const reed::FanCurve* tier : tiers) {
+      const reed::FanCurve sent = with_reachable_top(*tier);
+      eight = eight && sent.size() == 8;
+      for (int t = 0; t <= 125; ++t) runs = runs && firmware_duty(sent, t) > 0;
+      for (int t = 90; t <= 125; ++t) runs = runs && firmware_duty(sent, t) == 100;
+      for (int t = 30; t < 90; ++t) {
+        same_duty = same_duty && firmware_duty(sent, t) == firmware_duty(*tier, t);
+      }
+    }
+    check("every tier runs from 0 to 125 degC, at 100% from 90", runs);
+    check("no tier changes between 30 and 89 degC", same_duty);
+    check("still eight points, as the vendor always sends", eight);
+    check("applying it twice changes nothing",
+          with_reachable_top(with_reachable_top(low)) == with_reachable_top(low));
+    check("an empty curve becomes the default, never an empty array",
+          with_reachable_top({}) == with_reachable_top(low));
+
+    int at = 0;
+    check("a vendor-shaped --profile is caught, with the temperature",
+          stops_fan_when_hot(low, &at) && at == 90);
+    check("the curve we send is not", !stops_fan_when_hot(with_reachable_top(low)));
+  }
 
   std::puts("waterBlockScreenId -- custom media:");
   {
@@ -174,8 +228,8 @@ int main() {
          R"("settings":{"color":"#dcdcdc","align":"Left",)"
          R"("filter":{"value":null,"opacity":25},"badges":[]},)"
          R"("sysinfoDisplay":[]},)"
-         R"("fanLCD":{"mode":"Smart Mode","smartMode":[[0,10],[10,20],[30,30],)"
-         R"([50,40],[65,55],[80,70],[90,100],[100,100]],"fixedMode":40}},)"
+         R"("fanLCD":{"mode":"Smart Mode","smartMode":[[0,10],[30,30],[50,40],)"
+         R"([65,55],[80,70],[90,100],[130,100],[140,100]],"fixedMode":40}},)"
          R"("spec":{"cpu":"CPU","gpu":"GPU"}})");
 
     // Rotation is applied at the device's next start and cannot be read back,
@@ -201,9 +255,9 @@ int main() {
     const std::string frame = reed::payload::full_config(untouched, screen);
     check("smartMode is not empty",
           frame.find("\"smartMode\":[]") == std::string::npos);
-    check("smartMode is the vendor's 8-point curve",
-          frame.find("[[0,10],[10,20],[30,30],[50,40],[65,55],[80,70],"
-                     "[90,100],[100,100]]") != std::string::npos);
+    check("smartMode is the vendor's curve with its top out of reach",
+          frame.find("[[0,10],[30,30],[50,40],[65,55],[80,70],[90,100],"
+                     "[130,100],[140,100]]") != std::string::npos);
   }
 
   // The mapping from saved state to a payload. This is where the bugs that
@@ -432,6 +486,10 @@ int main() {
   // same table as the code would agree with a corrupted table, exactly as
   // wire.hpp says of the string constants. Regenerating this from the current
   // code to make a failing test pass would destroy its value.
+  //
+  // Edited by hand once since: the loads 12.3 and 47.9 and the powers 45.7 and
+  // 210.4 are now whole. The old capture had recorded a bug -- the firmware
+  // parses them as ints and drops the whole blob over a fraction.
   {
     reed::Device dev("/dev/null", false);  // the constructor opens nothing
 
@@ -469,13 +527,13 @@ int main() {
 
     same("PcInfo blob matches the pre-refactor capture",
          without_timestamp(body),
-         R"({"cpu":{"fanAverage":0,"load":12.3,"power":45.7,"speedAverage")"
+         R"({"cpu":{"fanAverage":0,"load":12,"power":46,"speedAverage")"
          R"(:4212,"temperature":61,"voltage":1.234},)"
          R"("disk":{"activity":0,"load":0,"readSpeed":0,"temperature":40,")"
          R"(total":0,"used":0,"writeSpeed":0},)"
-         R"("fans":[],"gpu":{"fan":0,"load":33,"power":210.4,"speed":2100,)"
+         R"("fans":[],"gpu":{"fan":0,"load":33,"power":210,"speed":2100,)"
          R"("temperature":"53","voltage":0.988},)"
-         R"("memory":{"load":47.9,"speed":6000,"temperature":41,"total":0,)"
+         R"("memory":{"load":48,"speed":6000,"temperature":41,"total":0,)"
          R"("used":0},)"
          R"("motherboard":{"temperature":36},)"
          R"("network":{"download":903,"upload":37}})");
@@ -534,6 +592,77 @@ int main() {
       check("timestamp is a plausible epoch in milliseconds",
             ts > 1.6e12 && ts < 4.0e12);
     }
+  }
+
+  // What the daemon actually pushes, from a sample of the machine through to
+  // the bytes. The blob above is fed labels by hand, so it could not show that
+  // the callers left one out.
+  std::puts("a telemetry push, from sample to wire:");
+  {
+    reed::SystemMetrics m;
+    m.cpu.temperature_c = 71.6;
+    m.cpu.usage_percent = 2.6;  // the value in the reported parse error
+    m.gpu.usage_percent = 33.5;
+    m.gpu.temperature_c = 53;
+    m.memory.usage_percent = 47.9;
+    reed::Device dev("/dev/null", false);
+
+    auto blob = [&](const std::vector<std::string>& labels) {
+      picojson::value v;
+      picojson::parse(v, dev.sysinfo_body(reed::build_sysinfo(labels, m), {}));
+      return v.get<picojson::object>();
+    };
+    auto field = [](const picojson::object& o, const char* obj, const char* f) {
+      return o.at(obj).get<picojson::object>().at(f).get<double>();
+    };
+
+    check("a GPU-only HUD still sends the CPU temperature",
+          field(blob({"GPU Temperature"}), "cpu", "temperature") == 72);
+    check("so does Smart Mode with no HUD at all",
+          field(blob({}), "cpu", "temperature") == 72);
+    check("asking for it does not send it twice",
+          reed::build_sysinfo({"CPU Temperature"}, m).size() == 1);
+    check("a metric that was not asked for stays 0",
+          field(blob({"GPU Temperature"}), "cpu", "load") == 0);
+
+    // Every metric at once, all with fractional readings. Only the voltages
+    // may keep theirs: they are the only fractional fields in 420 captured
+    // vendor frames, and the cooler drops the whole blob over any other.
+    // Text, not parsed numbers -- the firmware's complaint is about characters.
+    m.cpu.frequency_mhz = 4212.4;
+    m.cpu.voltage_v = 1.482;
+    m.cpu.power_w = 45.7;
+    m.gpu.frequency_mhz = 2100.5;
+    m.gpu.voltage_v = 0.875;
+    m.gpu.power_w = 210.4;
+    m.memory.frequency_mhz = 6000.3;
+    m.memory.temperature_c = 41.2;
+    m.motherboard.temperature_c = 36.6;
+    m.disk.temperature_c = 40.9;
+    std::vector<std::string> every;
+    for (const auto& metric : reed::hud_metrics()) every.push_back(metric.label);
+    reed::NetworkMetrics net;
+    net.upload_kbps = 1.5;
+    net.download_kbps = 902.61;
+    const std::string body = dev.sysinfo_body(reed::build_sysinfo(every, m), net);
+    std::vector<std::string> fractional;
+    for (size_t dot = body.find('.'); dot != std::string::npos;
+         dot = body.find('.', dot + 1)) {
+      const size_t colon = body.rfind("\":", dot);
+      const size_t open = body.rfind('"', colon - 1);
+      fractional.push_back(body.substr(open + 1, colon - open - 1));
+    }
+    check("only the two voltages carry a fraction",
+          fractional == std::vector<std::string>{"voltage", "voltage"});
+
+    reed::SystemMetrics blind;  // no sensor: 0 degC
+    check("no CPU sensor, Smart Mode: do not push",
+          !reed::telemetry_safe_for_fan(blind, false));
+    check("no CPU sensor, fixed duty: push, the overlay needs it",
+          reed::telemetry_safe_for_fan(blind, true));
+    check("a readable sensor is pushed in either mode",
+          reed::telemetry_safe_for_fan(m, false) &&
+              reed::telemetry_safe_for_fan(m, true));
   }
 
   std::printf("%s\n", failures ? "FAILURES" : "all checks passed");

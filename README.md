@@ -460,6 +460,15 @@ temperature curve, and the app sends both together whichever mode is active.
 | `high` | 80% | `[0,10] [10,20] [30,50] [40,70] [55,85] [70,90] [90,100] [100,100]` |
 | `full` | 100% | `[0,10] [10,20] [30,70] [40,100] [65,100] [80,100] [90,100] [100,100]` |
 
+⚠ **That is the vendor's table, not quite what is sent.** Firmware V1.0.11
+stops the fan from the *second-to-last* curve point upward, which on every
+vendor curve is **90 °C**. So the top is moved out of reach before sending:
+`low` goes out as `[0,10] [30,30] [50,40] [65,55] [80,70] [90,100] [130,100]
+[140,100]`. Nothing changes between 30 and 89 °C; from 90 up the fan runs at
+100% instead of stopping. Found by [@koconnorgit](https://github.com/koconnorgit)
+and confirmed here -- see
+[docs/firmware-notes.md](docs/firmware-notes.md#smart-mode-stops-the-fan-at-the-second-to-last-curve-point).
+
 ⚠ An earlier version of this table read 35/57/78/100. Those were interpolated
 by hand from RPM measurements before the vendor's real values were known;
 `low` in particular was 35%, not 40%. RPM measured here at the old duties:
@@ -517,21 +526,24 @@ works is:
 
 ```json
 POST fanLCDSet {"mode":"Fixed Mode",
-                "smartMode":[[0,10],[10,20],[30,30],[50,40],
-                             [65,55],[80,70],[90,100],[100,100]],
+                "smartMode":[[0,10],[30,30],[50,40],[65,55],
+                             [80,70],[90,100],[130,100],[140,100]],
                 "fixedMode":40}
 ```
 
 Three keys, and that is all -- the vendor never sends the `speed` field even
 though the device's model carries one, and it always sends **both** the curve
 and a numeric `fixedMode` regardless of mode. `smartMode` is 8 `[°C, duty%]`
-points, ascending in both axes, pinned at temp 0 and `[100,100]`.
+points, ascending in both axes, starting at temp 0. The vendor ends at
+`[100,100]`; keep the last **two** at 130 °C or above, or the fan stops when
+the CPU gets hot.
 
 ⚠ **`fixedMode` must be a number.** Sending an array there coerces to 0 and
 **stops the fan dead** -- 0 RPM through every telemetry value tried, including
 an all-100% profile. The `[[tempC, dutyPercent], ...]` curve shape guessed
 earlier was in fact right; what killed the fan was the `fixedMode` beside it.
-`fan --profile` now validates the pairs and requires a numeric `fixedMode`.
+`fan --profile` now validates the pairs, requires a numeric `fixedMode`, and
+refuses a curve that would stop the fan when hot.
 
 **A telemetry push latches the profile; after that it holds on its own.**
 Installing `fixedMode: 100` and waiting 48s changed nothing, then a *single*

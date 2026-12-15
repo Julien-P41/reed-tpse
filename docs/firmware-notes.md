@@ -10,6 +10,52 @@ hardware V1.1** (`productId cm01`). Treat the numbers as model-specific.
 
 ---
 
+## Smart Mode stops the fan at the second-to-last curve point
+
+The last segment of a fan curve is never evaluated. From the second-to-last
+point's temperature upward the firmware commands 0% and the LCD fan **stops**.
+Every curve KANALI ships ends `[90,100] [100,100]`, so the vendor's own curves
+stop the fan at 90 °C.
+
+Found by koconnorgit (koconnorgit/tryx-panorama#1), who also moved each of the
+last two points in turn: the stop follows the second-to-last and ignores the
+last. Confirmed on our unit, 2026-12-15, by pushing made-up CPU temperatures
+and reading the RPM back, 16 s per step:
+
+| | 0 °C | 85 °C | 89 °C | 95 °C |
+|---|---|---|---|---|
+| Vendor `low` curve | | 3750 | 4110 | **0** |
+| Last two points at 130/140 °C | 510 | 3780 | | 4170 |
+| Fixed Mode, 40%, vendor curve | | | | 2220 |
+
+- **Fixed Mode ignores the curve**, so a pinned duty was never at risk.
+- The 0 °C column is what any push without a CPU temperature meant in Smart
+  Mode: the bottom of the curve, however hot the CPU was. The temperature is
+  now in every push, displayed or not.
+- With *no* curve stored, koconnorgit measured the stop at 80 °C. Not retested.
+
+## One fraction in the telemetry discards all of it
+
+Most PcInfo fields are parsed as ints, and a fraction in any of them makes the
+firmware drop the whole blob: the overlay freezes, and so does the temperature
+Smart Mode follows. The device still answers `200`.
+
+koconnorgit found it for the three `load` fields. Measured here with the fan as
+the indicator -- settled at 30 °C (1770 RPM), then told 95 °C:
+
+| Pushed with 95 °C | RPM | |
+|---|---|---|
+| `cpu.load` 2.6 | 1740 | dropped |
+| `cpu.power` 45.7, `cpu.voltage` 1.234 | 1770 | dropped |
+| whole numbers only | 4170 | accepted |
+
+The middle row varied two fields at once; the captures say which is at fault.
+In all 420 telemetry frames across the 20 KANALI 1.2.1 captures, **`cpu.voltage`
+and `gpu.voltage` are the only fields that ever carry a fraction**. Everything
+else, power included, is a whole number, and that is now the rule here too.
+
+---
+
 ## Startup race
 
 The device accepts a serial connection before its UI app is ready -- adbd and

@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "reed/device.hpp"
+#include "reed/hud.hpp"
 #include "reed/picojson.h"
 #include "reed/sysinfo.hpp"
 #include "reed/wire.hpp"
@@ -32,6 +33,10 @@
 // fanLCDSet capture per tier. The app sends the curve and the fixed duty
 // together every time, whichever mode is active, so a tier is really the
 // pair. The earlier 35/57/78/100 here was interpolated by hand.
+//
+// Kept as captured, but NOT sent as captured: V1.0.11 stops the fan from the
+// second-to-last point up, which on all four of these is 90 degC. The payload
+// builders move the top out of reach -- see payload::with_reachable_top.
 static const FanTier kFanTiers[] = {
     {"low", "Low Speed", 40,
      {{0, 10}, {10, 20}, {30, 30}, {50, 40}, {65, 55}, {80, 70}, {90, 100}, {100, 100}}},
@@ -68,7 +73,7 @@ static const char* nearest_tier_name(int duty) {
   return best->wire;
 }
 
-// True if any tier's smartMode/fixedMode array is non-empty.
+// True if sending this profile would stop the fan on firmware V1.0.11.
 static bool profile_is_unsafe(const picojson::value& v, std::string* why) {
   if (!v.is<picojson::object>()) return false;
   const auto& top = v.get<picojson::object>();
@@ -103,6 +108,23 @@ static bool profile_is_unsafe(const picojson::value& v, std::string* why) {
         *why = "`smartMode` points must each be [degC, duty], both numbers";
         return true;
       }
+    }
+
+    // A profile is sent verbatim, so nothing repairs its curve on the way out
+    // the way the tiers' are.
+    reed::FanCurve curve;
+    for (const auto& point : smart->second.get<picojson::array>()) {
+      const auto& pair = point.get<picojson::array>();
+      curve.emplace_back(static_cast<int>(pair[0].get<double>()),
+                         static_cast<int>(pair[1].get<double>()));
+    }
+    int stops_at = 0;
+    if (reed::payload::stops_fan_when_hot(curve, &stops_at)) {
+      *why = "the fan would STOP from " + std::to_string(stops_at) +
+             " degC up -- this firmware never evaluates the last segment, so "
+             "the second-to-last point must be at " +
+             std::to_string(reed::payload::kCurveDeadZone) + " or above";
+      return true;
     }
   }
 
@@ -178,10 +200,10 @@ int cmd_fan(const std::string& port,
     if (profile_is_unsafe(parsed, &why) && !force) {
       std::cerr
           << "Refusing to send this profile: " << why << ".\n\n"
-          << "  A valid profile is flat and looks like the vendor's own:\n"
+          << "  A valid profile is flat. The low tier, as this tool sends it:\n"
           << "    {\"mode\": \"Smart Mode\",\n"
-          << "     \"smartMode\": [[0,10],[10,20],[30,30],[50,40],\n"
-          << "                    [65,55],[80,70],[90,100],[100,100]],\n"
+          << "     \"smartMode\": [[0,10],[30,30],[50,40],[65,55],\n"
+          << "                    [80,70],[90,100],[130,100],[140,100]],\n"
           << "     \"fixedMode\": 40}\n\n"
           << "  8 [degC, duty%] points, and a NUMERIC fixedMode in both\n"
           << "  modes. A non-numeric fixedMode coerces to 0 and stops the LCD\n"
@@ -248,8 +270,11 @@ int cmd_fan(const std::string& port,
     reed::SystemMonitor monitor;
     monitor.sample();  // primes the /proc/stat delta; first sample is cold
     const reed::SystemMetrics metrics = monitor.sample();
-    device.send_sysinfo(build_sysinfo({"CPU Temperature", "GPU Temperature"},
-                                      metrics));
+    const bool pushed = reed::telemetry_safe_for_fan(metrics, !smart);
+    if (pushed) {
+      device.send_sysinfo(reed::build_sysinfo(
+          {"CPU Temperature", "GPU Temperature"}, metrics));
+    }
 
     auto state = load_state_for_update();
     if (!state) return 1;
@@ -270,6 +295,12 @@ int cmd_fan(const std::string& port,
                 << static_cast<int>(metrics.cpu.temperature_c) << "°C).\n"
                 << "  ⚠ Smart Mode needs the daemon running: with nothing\n"
                 << "    pushing, the device keeps the last value it saw.\n";
+      if (!pushed) {
+        std::cout << "  ⚠ No CPU temperature is readable on this machine, so "
+                     "nothing was pushed and\n"
+                     "    Smart Mode has nothing to follow. Use a fixed tier "
+                     "instead.\n";
+      }
     } else {
       std::cout << "Fan set to " << duty << "% duty.\n";
     }

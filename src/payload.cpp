@@ -140,7 +140,7 @@ std::string full_config(const FullConfig& config,
   picojson::object fan;
   fan["mode"] = picojson::value(config.fan_mode);
   picojson::array points;
-  for (const auto& [temp, duty] : config.fan_curve) {
+  for (const auto& [temp, duty] : with_reachable_top(config.fan_curve)) {
     picojson::array point;
     point.push_back(picojson::value(static_cast<double>(temp)));
     point.push_back(picojson::value(static_cast<double>(duty)));
@@ -178,12 +178,36 @@ std::string full_config(const FullConfig& config,
 
 namespace payload {
 
-// {mode, smartMode, fixedMode} -- byte-for-byte the shape KANALI 1.2.1 puts on
-// the wire. No `speed`, and fixedMode is always a number even in Smart Mode.
+bool stops_fan_when_hot(const FanCurve& curve, int* from_degc) {
+  if (curve.size() < 2) return false;
+  const int top = curve[curve.size() - 2].first;
+  if (top >= kCurveDeadZone) return false;
+  if (from_degc) *from_degc = top;
+  return true;
+}
+
+FanCurve with_reachable_top(const FanCurve& curve) {
+  if (curve.empty()) return with_reachable_top(kDefaultCurve);
+  if (curve.size() >= 2 && !stops_fan_when_hot(curve)) return curve;
+
+  constexpr size_t kPoints = 8;
+  const int duty = curve.back().second;
+  FanCurve out = curve;
+  if (out.size() >= 2 && out[out.size() - 2].second == duty) out.pop_back();
+  // Keep [0, x]: the first point is what the curve starts from.
+  while (out.size() > kPoints - 2) out.erase(out.begin() + 1);
+  out.emplace_back(kCurveDeadZone, duty);
+  out.emplace_back(kCurveDeadZone + 10, duty);
+  return out;
+}
+
+// {mode, smartMode, fixedMode} -- the shape KANALI 1.2.1 puts on the wire,
+// except for the top of the curve (see with_reachable_top). No `speed`, and
+// fixedMode is always a number even in Smart Mode.
 std::string fan(const std::string& mode, const FanCurve& curve,
                 int fixed_duty) {
   picojson::array points;
-  for (const auto& [temp, duty] : curve) {
+  for (const auto& [temp, duty] : with_reachable_top(curve)) {
     picojson::array point;
     point.push_back(picojson::value(static_cast<double>(temp)));
     point.push_back(picojson::value(static_cast<double>(duty)));

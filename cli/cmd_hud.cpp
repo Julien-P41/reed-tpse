@@ -426,7 +426,14 @@ int cmd_hud(const std::string& port, const std::vector<std::string>& args,
       reed::SystemMonitor mon;
       mon.sample();  // first sample primes CPU usage delta
       auto metrics = mon.sample();
-      device.send_sysinfo(build_sysinfo(h.metrics, metrics));
+      if (reed::telemetry_safe_for_fan(metrics, state.fan_duty.has_value())) {
+        device.send_sysinfo(reed::build_sysinfo(h.metrics, metrics));
+      } else {
+        std::cerr << "Warning: no readable CPU temperature. Nothing is pushed "
+                     "while the LCD fan is in\n"
+                     "  Smart Mode, so the overlay will not update. "
+                     "`reed-tpse fan <tier>` lifts this.\n";
+      }
     } else {
       std::cerr << "Warning: could not apply HUD live (device not reachable). "
                    "State saved; daemon will apply on next start.\n";

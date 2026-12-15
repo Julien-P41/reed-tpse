@@ -26,10 +26,6 @@
 extern std::atomic<bool> g_running;
 void signal_handler(int sig);
 
-// Telemetry values for the given firmware metric labels.
-std::vector<reed::SysinfoData> build_sysinfo(
-    const std::vector<std::string>& labels, const reed::SystemMetrics& m);
-
 // Load the state a command is about to modify and save back. Returns nullopt
 // after printing a diagnostic when the file exists but cannot be parsed --
 // saving over it would persist defaults across everything it held.

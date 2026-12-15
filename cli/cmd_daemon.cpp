@@ -36,6 +36,7 @@
 #include "reed/apps.hpp"
 #include "reed/config.hpp"
 #include "reed/device.hpp"
+#include "reed/hud.hpp"
 #include "reed/mapping.hpp"
 #include "reed/status_cache.hpp"
 #include "reed/sysinfo.hpp"
@@ -549,6 +550,8 @@ int cmd_daemon_start(const std::string& port, bool foreground,
   // Starting at `now` makes the first check immediate.
   auto next_lock_check = now;
 
+  bool warned_no_cpu_temp = false;
+
   // Application rules. Immediate first check, so a daemon started while the
   // game is already running switches straight away.
   auto next_app_check = now;
@@ -775,13 +778,28 @@ int cmd_daemon_start(const std::string& port, bool foreground,
             }
           }
         }
-        // Read the reply rather than discarding it: `STATE all` answers with
-        // the device's status, so publishing it costs no extra round trip and
-        // lets `status` and `info` work while the daemon holds the port.
-        if (auto seen = device->push_sysinfo(build_sysinfo(labels, metrics),
-                                              metrics.network)) {
-          if (reed::StatusCache::publish(*seen, device_info)) {
-            last_publish = now;
+        // fan_duty set means Fixed Mode; unset is Smart Mode, which is also
+        // what an install with no fan tier sends.
+        if (!reed::telemetry_safe_for_fan(metrics, state->fan_duty.has_value())) {
+          // Once: the sensor is either there or it is not, and this comes
+          // round every few seconds. `status` keeps working, since the
+          // handshake publishes when this does not.
+          if (!warned_no_cpu_temp) {
+            warned_no_cpu_temp = true;
+            std::cerr << "telemetry: no readable CPU temperature, so nothing is "
+                         "pushed while the LCD fan is in Smart Mode -- it would "
+                         "read 0 degC and slow down. `reed-tpse fan <tier>` "
+                         "(a fixed duty) lifts this.\n";
+          }
+        } else {
+          // Read the reply rather than discarding it: `STATE all` answers with
+          // the device's status, so publishing it costs no extra round trip and
+          // lets `status` and `info` work while the daemon holds the port.
+          if (auto seen = device->push_sysinfo(
+                  reed::build_sysinfo(labels, metrics), metrics.network)) {
+            if (reed::StatusCache::publish(*seen, device_info)) {
+              last_publish = now;
+            }
           }
         }
       }

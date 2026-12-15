@@ -74,6 +74,10 @@ body*, and the device answers the same exchange with its status:
                    "availableStorage":2872836096}
 ```
 
+⚠ Every field is a whole number except `cpu.voltage` and `gpu.voltage` -- true
+of all 420 captured frames, and enforced by the firmware, which drops the
+entire blob over a fraction elsewhere while still answering `200`.
+
 One call both feeds the HUD and reads fan/pump RPM. We send `POST all` for the
 push and `STATE all` for the read as two separate calls; both work, but this is
 why the vendor never needs a separate "latch" after changing a fan setting —
@@ -160,6 +164,10 @@ overlay.
 A user-dragged curve came out as
 `[[0,10],[10,17],[29,24],[52,36],[69,49],[82,67],[94,91],[100,100]]`, so the
 points are freely editable within those constraints.
+
+⚠ **Do not send these as they are.** V1.0.11 stops the fan from the
+second-to-last point upward: 90 °C on all four tiers, 94 °C on the dragged one.
+See [firmware-notes.md](firmware-notes.md#smart-mode-stops-the-fan-at-the-second-to-last-curve-point).
 
 ## `waterBlockScreenId` — media, presets and splitting
 

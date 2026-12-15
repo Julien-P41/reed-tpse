@@ -22,39 +22,6 @@ void signal_handler(int sig) {
   }
 }
 
-// Build the SysinfoData payload the device expects for the given labels.
-//
-// Value, unit and precision all come from the one metric table in
-// reed/hud.hpp. This was a fifteen-branch if/else chain that had to agree with
-// the accept list in cmd_hud.cpp, the PcInfo mapping in device.cpp and the
-// --help text, by hand.
-std::vector<reed::SysinfoData> build_sysinfo(
-    const std::vector<std::string>& labels, const reed::SystemMetrics& m) {
-  std::vector<reed::SysinfoData> out;
-  auto fmt = [](double v, int precision) {
-    char buf[32];
-    std::snprintf(buf, sizeof(buf), "%.*f", precision, v);
-    return std::string(buf);
-  };
-  for (const auto& label : labels) {
-    reed::SysinfoData d;
-    d.label = label;
-    const reed::HudMetric* metric = reed::find_hud_metric(label);
-    if (metric && metric->read) {
-      // value_or(0.0): a metric this machine cannot source sends 0 rather than
-      // nothing, which is what the firmware expects. `hud configure` warns at
-      // the point the user picks it, so a permanent 0 is never a surprise.
-      d.value = fmt(metric->read(m).value_or(0.0), metric->precision);
-      d.unit = metric->unit;
-    } else {
-      // Date&Time is drawn from the device's own clock; it needs no value.
-      d.value = "0";
-    }
-    out.push_back(d);
-  }
-  return out;
-}
-
 std::optional<reed::DisplayState> load_state_for_update() {
   reed::LoadStatus status = reed::LoadStatus::Ok;
   auto state = reed::ConfigManager::load_state(&status);

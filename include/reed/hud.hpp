@@ -23,13 +23,27 @@
 #include <string>
 #include <vector>
 
+#include "reed/device.hpp"
 #include "reed/sysinfo.hpp"
 
 namespace reed {
 
-// How the value is written into PcInfo. GPU temperature is a string there,
-// unlike every other temperature -- captured vendor traffic, not a guess.
-enum class PcInfoType { Number, String };
+// How the value is written into PcInfo.
+//
+// Integer is the default choice, and getting it wrong is expensive: V1.0.11
+// parses these fields as ints and rejects the WHOLE blob over one fraction
+// ("Expected an int but was 2.6000000000000001 at path $.cpu.load"), which
+// freezes the overlay and the CPU temperature the LCD fan runs on. koconnorgit
+// found it for the three `load` fields (koconnorgit/reed-tpse 8cb19dd);
+// measured here, power is rejected the same way.
+//
+// Number is for the two voltages alone. In 420 captured KANALI 1.2.1 frames
+// they are the only fields that ever carry a fraction.
+//
+// String is GPU temperature, and is ours rather than the vendor's: those same
+// frames carry it as a plain number, despite this comment long saying
+// otherwise. The firmware accepts the string, so it has been left alone.
+enum class PcInfoType { Number, Integer, String };
 
 struct HudMetric {
   const char* label;  // exact firmware string
@@ -56,5 +70,24 @@ const std::vector<HudMetric>& hud_metrics();
 
 // Null when the label is not one the firmware knows.
 const HudMetric* find_hud_metric(const std::string& label);
+
+// The telemetry for one push: a value for each of `labels`, and ALWAYS the CPU
+// temperature, asked for or not.
+//
+// That one is not only an overlay value. In Smart Mode it is what the cooler's
+// LCD fan follows, and a push without it carries 0 -- so a HUD showing only the
+// GPU, or Smart Mode with no HUD at all, held the fan at the bottom of its
+// curve however hot the CPU was. The overlay is unaffected: it draws the
+// metrics it was configured with, not whatever the blob contains.
+std::vector<SysinfoData> build_sysinfo(const std::vector<std::string>& labels,
+                                       const SystemMetrics& m);
+
+// Whether pushing this sample is safe for the fan.
+//
+// A machine with no readable CPU temperature reports 0, and in Smart Mode that
+// is an instruction to slow down. Better to send nothing, which leaves the
+// device on the last value it was given. With a fixed duty the temperature
+// steers nothing, so the overlay can still be fed.
+bool telemetry_safe_for_fan(const SystemMetrics& m, bool fan_is_fixed);
 
 }  // namespace reed
