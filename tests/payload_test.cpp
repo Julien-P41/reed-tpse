@@ -17,6 +17,7 @@
 #include "reed/mapping.hpp"
 #include "reed/picojson.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -487,9 +488,11 @@ int main() {
   // wire.hpp says of the string constants. Regenerating this from the current
   // code to make a failing test pass would destroy its value.
   //
-  // Edited by hand once since: the loads 12.3 and 47.9 and the powers 45.7 and
-  // 210.4 are now whole. The old capture had recorded a bug -- the firmware
-  // parses them as ints and drops the whole blob over a fraction.
+  // Edited by hand since, in two places. The loads 12.3 and 47.9 are now whole:
+  // the old capture had recorded a bug, the firmware parses them as ints and
+  // drops the whole blob over a fraction. And CPU Power, GPU Power and Memory
+  // Temperature now contribute nothing: the cooler has no such labels, so they
+  // left the table. They stay in the samples as three more unknown ones.
   {
     reed::Device dev("/dev/null", false);  // the constructor opens nothing
 
@@ -527,13 +530,13 @@ int main() {
 
     same("PcInfo blob matches the pre-refactor capture",
          without_timestamp(body),
-         R"({"cpu":{"fanAverage":0,"load":12,"power":46,"speedAverage")"
+         R"({"cpu":{"fanAverage":0,"load":12,"power":0,"speedAverage")"
          R"(:4212,"temperature":61,"voltage":1.234},)"
          R"("disk":{"activity":0,"load":0,"readSpeed":0,"temperature":40,")"
          R"(total":0,"used":0,"writeSpeed":0},)"
-         R"("fans":[],"gpu":{"fan":0,"load":33,"power":210,"speed":2100,)"
+         R"("fans":[],"gpu":{"fan":0,"load":33,"power":0,"speed":2100,)"
          R"("temperature":"53","voltage":0.988},)"
-         R"("memory":{"load":48,"speed":6000,"temperature":41,"total":0,)"
+         R"("memory":{"load":48,"speed":6000,"temperature":0,"total":0,)"
          R"("used":0},)"
          R"("motherboard":{"temperature":36},)"
          R"("network":{"download":903,"upload":37}})");
@@ -639,6 +642,19 @@ int main() {
     m.memory.temperature_c = 41.2;
     m.motherboard.temperature_c = 36.6;
     m.disk.temperature_c = 40.9;
+    // The labels in HomeUI.apk, pulled from the cooler. One more here is a
+    // slot that renders nothing; one fewer is a metric nobody can choose.
+    std::vector<std::string> known;
+    for (const auto& metric : reed::hud_metrics()) known.push_back(metric.label);
+    std::sort(known.begin(), known.end());
+    check("the metric table is exactly the panel app's 13 labels",
+          known == std::vector<std::string>{
+                       "CPU Frequency", "CPU Temperature", "CPU Usage",
+                       "CPU Voltage", "Date&Time", "GPU Frequency",
+                       "GPU Temperature", "GPU Usage", "GPU Voltage",
+                       "Hard Disk Temperature", "Memory Frequency",
+                       "Memory Utilization", "Motherboard Temperature"});
+
     std::vector<std::string> every;
     for (const auto& metric : reed::hud_metrics()) every.push_back(metric.label);
     reed::NetworkMetrics net;

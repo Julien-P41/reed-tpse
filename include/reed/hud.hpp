@@ -66,6 +66,12 @@ struct HudMetric {
 };
 
 // Every metric the firmware knows, in the order --help lists them.
+//
+// Thirteen, checked against the string table of HomeUI.apk as pulled from the
+// cooler. CPU Power, GPU Power and Memory Temperature were accepted here from
+// August to December 2026; the app contains no such labels, so choosing one
+// spent an overlay slot on nothing. The telemetry has fields for all three,
+// which is what made them look real.
 const std::vector<HudMetric>& hud_metrics();
 
 // Null when the label is not one the firmware knows.

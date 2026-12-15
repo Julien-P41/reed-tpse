@@ -76,7 +76,7 @@ body*, and the device answers the same exchange with its status:
 
 ⚠ Every field is a whole number except `cpu.voltage` and `gpu.voltage` -- true
 of all 420 captured frames, and enforced by the firmware, which drops the
-entire blob over a fraction elsewhere while still answering `200`.
+entire blob over a fraction elsewhere while still answering normally.
 
 One call both feeds the HUD and reads fan/pump RPM. We send `POST all` for the
 push and `STATE all` for the read as two separate calls; both work, but this is

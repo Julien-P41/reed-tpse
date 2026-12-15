@@ -111,15 +111,24 @@ static bool profile_is_unsafe(const picojson::value& v, std::string* why) {
     }
 
     // A profile is sent verbatim, so nothing repairs its curve on the way out
-    // the way the tiers' are.
+    // the way the tiers' are. Only Fixed Mode is exempt: it ignores the curve
+    // (measured: 40% held at 95 degC on a curve that stops at 90).
+    const auto mode = top.find("mode");
+    const bool fixed_mode = mode != top.end() &&
+                            mode->second.is<std::string>() &&
+                            mode->second.get<std::string>() == reed::wire::kFanFixed;
     reed::FanCurve curve;
     for (const auto& point : smart->second.get<picojson::array>()) {
       const auto& pair = point.get<picojson::array>();
       curve.emplace_back(static_cast<int>(pair[0].get<double>()),
                          static_cast<int>(pair[1].get<double>()));
     }
+    if (!fixed_mode && curve.size() < 2) {
+      *why = "Smart Mode needs a curve -- with none, this firmware stops the fan";
+      return true;
+    }
     int stops_at = 0;
-    if (reed::payload::stops_fan_when_hot(curve, &stops_at)) {
+    if (!fixed_mode && reed::payload::stops_fan_when_hot(curve, &stops_at)) {
       *why = "the fan would STOP from " + std::to_string(stops_at) +
              " degC up -- this firmware never evaluates the last segment, so "
              "the second-to-last point must be at " +

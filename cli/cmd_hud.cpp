@@ -55,13 +55,10 @@ bool is_known_hud_label(const std::string& label) {
 
 // Why a metric is missing, so the warning is actionable rather than a shrug.
 std::string metric_hint(const std::string& label) {
-  if (label == "CPU Power")
-    return "RAPL energy_uj is root-only on kernels >= 5.10; the daemon runs "
-           "unprivileged";
   if (label == "CPU Voltage" || label == "Motherboard Temperature")
     return "needs a super-I/O sensor -- try `sudo modprobe nct6775`";
-  if (label == "Memory Temperature")
-    return "needs a DIMM sensor (jc42/spd5118); most desktop boards have none";
+  if (label == "GPU Voltage")
+    return "nvidia-smi does not report it; only AMD cards expose it here";
   if (label == "Hard Disk Temperature")
     return "needs an nvme hwmon or `sudo modprobe drivetemp` for SATA";
   if (label == "Memory Frequency")

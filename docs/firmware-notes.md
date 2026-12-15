@@ -38,7 +38,8 @@ and reading the RPM back, 16 s per step:
 
 Most PcInfo fields are parsed as ints, and a fraction in any of them makes the
 firmware drop the whole blob: the overlay freezes, and so does the temperature
-Smart Mode follows. The device still answers `200`.
+Smart Mode follows. The device still answers with its status as if nothing had
+happened.
 
 koconnorgit found it for the three `load` fields. Measured here with the fan as
 the indicator -- settled at 30 °C (1770 RPM), then told 95 °C:

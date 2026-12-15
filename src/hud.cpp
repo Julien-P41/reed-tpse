@@ -39,9 +39,7 @@ const std::vector<HudMetric>& table() {
          return m.gpu.usage_percent;
        }},
       {"GPU Voltage", "gpu", "voltage", PcInfoType::Number, "V", 3,
-       [](const SystemMetrics& m) -> std::optional<double> {
-         return m.gpu.voltage_v;
-       }},
+       [](const SystemMetrics& m) { return m.gpu.voltage_v; }},
       {"Motherboard Temperature", "motherboard", "temperature",
        PcInfoType::Integer, "°C", 0,
        [](const SystemMetrics& m) { return m.motherboard.temperature_c; }},
@@ -53,12 +51,6 @@ const std::vector<HudMetric>& table() {
        }},
       {"Hard Disk Temperature", "disk", "temperature", PcInfoType::Integer, "°C",
        0, [](const SystemMetrics& m) { return m.disk.temperature_c; }},
-      {"CPU Power", "cpu", "power", PcInfoType::Integer, "W", 0,
-       [](const SystemMetrics& m) { return m.cpu.power_w; }},
-      {"GPU Power", "gpu", "power", PcInfoType::Integer, "W", 0,
-       [](const SystemMetrics& m) { return m.gpu.power_w; }},
-      {"Memory Temperature", "memory", "temperature", PcInfoType::Integer, "°C",
-       0, [](const SystemMetrics& m) { return m.memory.temperature_c; }},
       // The device draws the clock itself; nothing is sent for it.
       {"Date&Time", nullptr, nullptr, PcInfoType::Number, "", 0, nullptr},
   };

@@ -564,16 +564,15 @@ boot: a full power cut resets the controller to the factory profile, which is
 Smart Mode, and nothing is pushing yet. It is not a fail-safe reacting to the
 daemon dying -- a latched Fixed Mode duty does *not* revert.
 
-`smartMode` is a flat `ArrayList` of numbers -- not `[x, y]` pairs; there is no
-curve-point class anywhere in the APK. Its element values are still unknown, so
-`fan low` restores the vendor default -- Smart Mode on the low curve with a
-fixed fallback of 40%, which is exactly what the app ships.
+`fan low --smart` is the vendor default: Smart Mode on the low curve with a
+fixed fallback of 40%.
 
 #### `--profile` and `--force`
 
-`fan --profile <file.json>` sends a raw profile but **refuses** any file
-containing non-empty nested curve arrays unless `--force` is passed. A correct
-curve has to come from a capture, not from inference.
+`fan --profile <file.json>` sends a raw profile exactly as written, but
+**refuses** one known to stop the fan unless `--force` is passed: a
+non-numeric `fixedMode`, or in Smart Mode a missing curve or one whose
+second-to-last point is below 130 °C.
 
 ### Host power events
 
@@ -912,28 +911,31 @@ CPU metric in the set.
 
 ##### Metric availability
 
-The firmware accepts 16 labels, but a Linux host cannot source all of them, and
+The firmware knows 13 labels, but a Linux host cannot source all of them, and
 the overlay only has three slots -- a metric with no source silently renders a
 permanent `0`, which reads as a device fault. `hud config` samples the
 machine first and warns instead:
 
 ```
-Warning: "CPU Power" has no data source on this system -- it will render 0.
-         RAPL energy_uj is root-only on kernels >= 5.10; the daemon runs unprivileged
+Warning: "GPU Voltage" has no data source on this system -- it will render 0.
+         nvidia-smi does not report it; only AMD cards expose it here
 ```
 
 | Metric | Source |
 |---|---|
 | CPU Temperature / Usage / Frequency | `coretemp`/`k10temp` hwmon, `/proc/stat`, cpufreq |
 | CPU Voltage | super-I/O `in0` (VCore) — needs `nct6775` or similar loaded |
-| CPU Power | RAPL `energy_uj` — **root-only** since kernel 5.10 (Platypus), so unavailable to the daemon |
-| GPU Temperature / Usage / Frequency / Voltage / Power | `nvidia-smi`, or AMD sysfs |
+| GPU Temperature / Usage / Frequency | `nvidia-smi`, or AMD sysfs |
+| GPU Voltage | AMD sysfs only — `nvidia-smi` does not report it |
 | Memory Utilization | `/proc/meminfo` |
 | Memory Frequency | needs an SPD/DMI read (root) — normally unavailable |
-| Memory Temperature | DIMM sensor (`jc42`/`spd5118`) — most desktop boards have none |
 | Motherboard Temperature | super-I/O `SYSTIN`, resolved by label |
 | Hard Disk Temperature | `nvme` hwmon, or `drivetemp` for SATA |
 | Date&Time | drawn from the device's own clock; no host value needed |
+
+`CPU Power`, `GPU Power` and `Memory Temperature` used to be accepted here and
+never appeared: the cooler's own app has no such labels. They are now rejected
+like any other unknown one.
 
 The HUD config is persisted in `~/.local/state/reed-tpse/display.json`
 alongside the media state, so it survives reboots.

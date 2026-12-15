@@ -21,7 +21,7 @@ struct GpuMetrics {
   double temperature_c = 0.0;
   double usage_percent = 0.0;
   double frequency_mhz = 0.0;
-  double voltage_v = 0.0;
+  std::optional<double> voltage_v;  // AMD only; nvidia-smi does not report it
   std::optional<double> power_w;
 };
 

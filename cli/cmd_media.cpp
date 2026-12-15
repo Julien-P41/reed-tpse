@@ -463,8 +463,8 @@ int cmd_delete(const std::vector<std::string>& files) {
 // clip. Only meaningful with `report_lock`, which is what notices the lock.
 int cmd_lock_display(const std::vector<std::string>& args, int brightness,
                             bool brightness_given, bool verbose) {
-  auto cfg = reed::ConfigManager::load_config();
-  if (!cfg) cfg = reed::Config{};
+  auto cfg = load_config_for_update();
+  if (!cfg) return 1;
 
   if (args.empty()) {
     // Say what actually happens, not just which branch is configured. The
@@ -562,8 +562,8 @@ int cmd_lock_display(const std::vector<std::string>& args, int brightness,
 // `app-rules`: list, add, remove. The daemon does the switching; this only
 // edits config.json, which the daemon re-reads on its next tick.
 int cmd_app_rules(const std::vector<std::string>& args) {
-  auto cfg = reed::ConfigManager::load_config();
-  if (!cfg) cfg = reed::Config{};
+  auto cfg = load_config_for_update();
+  if (!cfg) return 1;
 
   const std::string action = args.empty() ? "list" : args[0];
 

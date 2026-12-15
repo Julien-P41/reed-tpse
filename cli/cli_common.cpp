@@ -22,18 +22,30 @@ void signal_handler(int sig) {
   }
 }
 
+static void refuse_to_overwrite(const std::string& path, reed::LoadStatus why) {
+  std::cerr << "Refusing to continue: " << path
+            << (why == reed::LoadStatus::Malformed
+                    ? " exists but does not parse.\n"
+                    : " exists but could not be read.\n")
+            << "  Saving now would overwrite it with defaults. Fix or delete "
+               "the file first.\n";
+}
+
 std::optional<reed::DisplayState> load_state_for_update() {
   reed::LoadStatus status = reed::LoadStatus::Ok;
   auto state = reed::ConfigManager::load_state(&status);
   if (state) return state;
   if (status == reed::LoadStatus::Missing) return reed::DisplayState{};
+  refuse_to_overwrite(reed::ConfigManager::get_state_path(), status);
+  return std::nullopt;
+}
 
-  std::cerr << "Refusing to continue: " << reed::ConfigManager::get_state_path()
-            << (status == reed::LoadStatus::Malformed
-                    ? " exists but does not parse.\n"
-                    : " exists but could not be read.\n")
-            << "  Saving now would overwrite it with defaults. Fix or delete "
-               "the file first.\n";
+std::optional<reed::Config> load_config_for_update() {
+  reed::LoadStatus status = reed::LoadStatus::Ok;
+  auto config = reed::ConfigManager::load_config(&status);
+  if (config) return config;
+  if (status == reed::LoadStatus::Missing) return reed::Config{};
+  refuse_to_overwrite(reed::ConfigManager::get_config_path(), status);
   return std::nullopt;
 }
 

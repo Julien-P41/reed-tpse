@@ -31,6 +31,10 @@ void signal_handler(int sig);
 // saving over it would persist defaults across everything it held.
 std::optional<reed::DisplayState> load_state_for_update();
 
+// The same guard for config.json. That one is the file people edit by hand, so
+// a stray comma is likelier there and what it holds is harder to recreate.
+std::optional<reed::Config> load_config_for_update();
+
 // Strict integer parse: the whole string, or nothing.
 //
 // std::atoi returns 0 for "abc" and 0 for "0", with no way to tell them apart,
